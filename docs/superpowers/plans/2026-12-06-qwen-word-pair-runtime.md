@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Do not edit `../micella` or `../LittleBit`; run commands from `/home/neo/Projects/qwen-1-bit`.
+- Do not edit `../micella` or `../LittleBit`; run commands from `/home/neo/Projects/qwen-1-bit` or its approved worktree. In that worktree, use absolute paths for the external Python environment and LittleBit checkout.
 - Use `word_pair` for every residual packed LittleBit projection at M=1, single-pair word GEMV for non-residual modules, and eager matrix multiplication for prefill.
 - Pack on CPU before moving the model to CUDA. Factors must be exactly ±1, packed LSB-first into `int32` rows with zero/+1 padding.
 - Do not port old candidates, int8/FP8 alternatives, post-training tools, native code, or persistent unpacked factor storage.
@@ -36,7 +36,8 @@
 ### Task 1: Package Skeleton and Exact Sign Packing
 
 **Files:**
-- Create: `pyproject.toml`, `.gitignore`, `src/qwen1bit/__init__.py`, `src/qwen1bit/packing.py`, `tests/__init__.py`, `tests/test_packing.py`
+- Create: `pyproject.toml`, `src/qwen1bit/__init__.py`, `src/qwen1bit/packing.py`, `tests/__init__.py`, `tests/test_packing.py`
+- Modify: `.gitignore`
 
 **Interfaces:**
 - Consumes: only Torch.
@@ -78,9 +79,9 @@ Extract Micella's int64 LSB-first packing arithmetic and bit-position unpack log
 Run: `PYTHONPATH=src ../micella/.venv/bin/python -m unittest tests.test_packing -v`
 Expected: all tests PASS.
 
-- [ ] **Step 5: Initialize version control and commit the independent utility**
+- [ ] **Step 5: Commit the independent utility**
 
-Because the destination began empty and is not a repository, run `git init`, add the design, plan, package, and test files, then commit:
+The controller provisioned the feature worktree and already committed the design/plan. Do not initialize another repository or alter branch state; commit only this task's package and test changes:
 
 ```bash
 git add .gitignore pyproject.toml docs src tests
