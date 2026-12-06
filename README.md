@@ -34,7 +34,10 @@ Options: `--model` (checkpoint id/path), `--littlebit-repo` (default
 `../LittleBit`; use an absolute path when running from a directory at another
 depth, e.g. a git worktree), required `--prompt`, `--new-tokens` (default 64,
 counts the token selected from the prompt prefill; generation stops earlier
-on EOS), `--eager` (skip CUDA-graph capture).
+on EOS), `--eager` (skip CUDA-graph capture), `--temperature` (default 0.0
+= greedy; > 0 samples from `softmax(logits / T)` — set
+`torch.manual_seed(...)` in library use if you want reproducible draws;
+the CLI run itself is unseeded).
 
 Stdout contains only the generated text so it pipes cleanly; LittleBit loader
 chatter and the decode diagnostic go to stderr. Measured on the RTX 4050 with
@@ -66,6 +69,10 @@ rt = QwenRuntime.from_pretrained(          # packs on CPU, then moves to CUDA
     "LittleBitLLM/littlebit-qwen3-8b-0.55bpw",
     littlebit_repo=Path("../LittleBit"), device="cuda")
 r = rt.generate("Some prompt:", max_new_tokens=64, use_graph=True)
+r = rt.generate("Some prompt:", max_new_tokens=64, temperature=0.8)
+                     # temperature=0.0 (default) is greedy argmax; > 0
+                     # samples from softmax(logits / T), drawn eagerly
+                     # outside the CUDA graph so replay stays valid
 print(r.text)          # decoding of the generated tokens only
 r.token_ids            # every generated token, including the prefill-selected
                        # first token and graph warm-up tokens

@@ -38,10 +38,15 @@ class FakeTokenizer:
 
 
 class FakeModel:
-    """Pure-CPU model double: records every forward, emits a fixed id script."""
+    """Pure-CPU model double: records every forward, emits a fixed id script.
 
-    def __init__(self, script):
+    ``flat=True`` emits identical logits for every vocab entry (argmax ties
+    resolve to id 0) so temperature sampling has a non-degenerate choice.
+    """
+
+    def __init__(self, script, flat=False):
         self.script = list(script)
+        self.flat = flat
         self.calls = []
         self.config = _tiny_model_config()
         self.device = torch.device("cpu")
@@ -56,8 +61,11 @@ class FakeModel:
             "logits_to_keep": logits_to_keep,
         })
         next_id = self.script[len(self.calls) - 1]
-        logits = torch.zeros(1, 1, VOCAB)
-        logits[0, 0, next_id] = 10.0
+        if self.flat:
+            logits = torch.full((1, 1, VOCAB), 0.5)
+        else:
+            logits = torch.zeros(1, 1, VOCAB)
+            logits[0, 0, next_id] = 10.0
         return SimpleNamespace(logits=logits)
 
     __call__ = forward
@@ -169,6 +177,33 @@ class EagerContractTest(unittest.TestCase):
         self.assertIn("CUDA", str(ctx.exception))
         self.assertEqual(self.model.calls, [])
 
+    def test_negative_temperature_rejected_before_any_forward(self):
+        runtime = self.make([11, 12])
+        with self.assertRaises(ValueError) as ctx:
+            runtime.generate("ab", max_new_tokens=2, use_graph=False,
+                             temperature=-0.5)
+        self.assertIn("temperature", str(ctx.exception))
+        self.assertEqual(self.model.calls, [])
+
+    def test_temperature_sampling_is_seeded_reproducible(self):
+        # Flat logits: greedy argmax is id 0; a seeded temperature run draws
+        # from the flat distribution and must replay identically per seed.
+        # Script covers 3 generate calls (3 forwards each); values unused.
+        model = FakeModel([0] * 9, flat=True)
+        runtime = QwenRuntime(model, FakeTokenizer(eos_token_id=999))
+        torch.manual_seed(0xC0FFEE)
+        warm = runtime.generate("ab", max_new_tokens=3, use_graph=False,
+                                temperature=1.0).token_ids
+        torch.manual_seed(0xC0FFEE)
+        again = runtime.generate("ab", max_new_tokens=3, use_graph=False,
+                                 temperature=1.0).token_ids
+        greedy = runtime.generate("ab", max_new_tokens=3,
+                                  use_graph=False).token_ids
+        self.assertEqual(warm, again)
+        self.assertEqual(greedy, (0, 0, 0))
+        self.assertNotEqual(warm, greedy)
+        self.assertTrue(all(0 <= t < VOCAB for t in warm))
+
     def test_generation_result_is_frozen(self):
         result = GenerationResult("x", (1, 2), 0.5)
         with self.assertRaises(dataclasses.FrozenInstanceError):
@@ -223,6 +258,16 @@ class TinyQwenGraphTest(unittest.TestCase):
         eager = self.runtime.generate("cd", max_new_tokens=5, use_graph=False)
         self.assertEqual(len(graph.token_ids), 5)
         self.assertEqual(graph.token_ids, eager.token_ids)
+
+    def test_graph_path_with_temperature_returns_valid_tokens(self):
+        # Selection runs outside the captured graph, so sampling coexists
+        # with replay; only in-range, right-count output is guaranteed.
+        torch.manual_seed(7)
+        result = self.runtime.generate("ab", max_new_tokens=4,
+                                       use_graph=True, temperature=0.9)
+        self.assertEqual(len(result.token_ids), 4)
+        self.assertTrue(all(0 <= t < self.model.config.vocab_size
+                            for t in result.token_ids))
 
 
 if __name__ == "__main__":

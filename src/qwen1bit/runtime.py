@@ -1,8 +1,11 @@
-"""Greedy eager and CUDA-graph generation for the packed LittleBit Qwen3.
+"""Greedy or temperature-sampled eager/CUDA-graph generation for packed Qwen3.
 
 ``QwenRuntime`` owns a tokenizer and an already-loaded model. ``generate``
 prefills the prompt once (the first generated token comes from the last
-prompt position's logits), then decodes token by token. With ``use_graph``
+prompt position's logits), then decodes token by token. Token selection is
+argmax at ``temperature=0`` (default) or multinomial sampling over
+``softmax(logits / temperature)``; selection runs outside any captured
+graph, so sampling and replay coexist. With ``use_graph``
 the loop warms at most ``GRAPH_WARM_STEPS`` genuine eager steps — those
 tokens are part of the returned sequence — captures one whole-step CUDA
 graph, and replays it until the EOS or the token limit. Unlike the Micella
@@ -102,11 +105,14 @@ class QwenRuntime:
     # --------------------------------------------------------------- generate
 
     @torch.no_grad()
-    def generate(self, prompt, max_new_tokens=64, use_graph=True):
+    def generate(self, prompt, max_new_tokens=64, use_graph=True,
+                 temperature=0.0):
         if not isinstance(prompt, str) or not prompt:
             raise ValueError("prompt must be a non-empty string")
         if max_new_tokens <= 0:
             raise ValueError(f"max_new_tokens must be positive, got {max_new_tokens}")
+        if temperature < 0:
+            raise ValueError(f"temperature must be >= 0, got {temperature}")
         prompt_ids = list(self.tokenizer(prompt).input_ids)
         if not prompt_ids:
             raise ValueError("prompt tokenized to zero tokens")
@@ -129,7 +135,7 @@ class QwenRuntime:
         input_ids = torch.tensor([prompt_ids], dtype=torch.long, device=device)
         out = self.model(input_ids, cache_position=torch.arange(n, device=device),
                          past_key_values=cache, use_cache=True, logits_to_keep=1)
-        tokens = [int(out.logits[:, -1].argmax())]
+        tokens = [self._pick(out.logits[:, -1], temperature)]
 
         self._sync(device)
         t0 = time.perf_counter()
@@ -141,10 +147,10 @@ class QwenRuntime:
                                       past_key_values=cache, use_cache=True)
             if use_graph:
                 self._decode_graph(step, tok_buf, pos_buf, tokens,
-                                   remaining, eos_ids)
+                                   remaining, eos_ids, temperature)
             else:
                 self._decode_eager(step, tok_buf, pos_buf, tokens,
-                                   remaining, eos_ids)
+                                   remaining, eos_ids, temperature)
         self._sync(device)
         decode_seconds = time.perf_counter() - t0
 
@@ -155,9 +161,17 @@ class QwenRuntime:
     # ------------------------------------------------------------------ loops
 
     @staticmethod
-    def _advance(tokens, tok_buf, pos_buf, out, eos_ids):
-        """Argmax the step's logits; append and buffer-fill only if continuing."""
-        token = int(out.logits[:, -1].argmax())
+    def _pick(logits_row, temperature):
+        """Next token from one position's logits: argmax when greedy."""
+        if temperature <= 0:
+            return int(logits_row.argmax())
+        probs = torch.softmax(logits_row.float() / temperature, dim=-1)
+        return int(torch.multinomial(probs, num_samples=1))
+
+    @staticmethod
+    def _advance(tokens, tok_buf, pos_buf, out, eos_ids, temperature):
+        """Pick the step's token; append and buffer-fill only if continuing."""
+        token = QwenRuntime._pick(out.logits[:, -1], temperature)
         tokens.append(token)
         if token in eos_ids:
             return False  # EOS is returned but never forwarded again
@@ -165,16 +179,20 @@ class QwenRuntime:
         pos_buf.add_(1)
         return True
 
-    def _decode_eager(self, step, tok_buf, pos_buf, tokens, remaining, eos_ids):
+    def _decode_eager(self, step, tok_buf, pos_buf, tokens, remaining,
+                      eos_ids, temperature):
         for _ in range(remaining):
-            if not self._advance(tokens, tok_buf, pos_buf, step(), eos_ids):
+            if not self._advance(tokens, tok_buf, pos_buf, step(), eos_ids,
+                                 temperature):
                 return
 
-    def _decode_graph(self, step, tok_buf, pos_buf, tokens, remaining, eos_ids):
+    def _decode_graph(self, step, tok_buf, pos_buf, tokens, remaining,
+                      eos_ids, temperature):
         target = len(tokens) + remaining
         # Genuine eager warm steps: real tokens, real KV slots, Triton warm.
         for _ in range(min(GRAPH_WARM_STEPS, remaining)):
-            if not self._advance(tokens, tok_buf, pos_buf, step(), eos_ids):
+            if not self._advance(tokens, tok_buf, pos_buf, step(), eos_ids,
+                                 temperature):
                 return
         if len(tokens) >= target:
             return  # limit reached during warm-up: nothing left to capture
@@ -184,7 +202,10 @@ class QwenRuntime:
             captured = step()
         while len(tokens) < target:
             graph.replay()
-            if not self._advance(tokens, tok_buf, pos_buf, captured, eos_ids):
+            # Selection stays eager (outside the graph), so temperature
+            # sampling draws fresh randomness every replay.
+            if not self._advance(tokens, tok_buf, pos_buf, captured, eos_ids,
+                                 temperature):
                 return
 
     @staticmethod

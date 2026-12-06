@@ -33,6 +33,8 @@ def build_parser() -> argparse.ArgumentParser:
                              "selected from the prompt prefill (default: 64)")
     parser.add_argument("--eager", action="store_true",
                         help="decode eagerly instead of capturing a CUDA graph")
+    parser.add_argument("--temperature", type=float, default=0.0,
+                        help="sampling temperature; 0.0 (default) is greedy")
     return parser
 
 
@@ -47,7 +49,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         runtime = QwenRuntime.from_pretrained(
             model_path=args.model, littlebit_repo=Path(args.littlebit_repo))
         result = runtime.generate(args.prompt, max_new_tokens=args.new_tokens,
-                                  use_graph=not args.eager)
+                                  use_graph=not args.eager,
+                                  temperature=args.temperature)
     sys.stdout.write(result.text + "\n")
     sys.stdout.flush()
     # Throughput counts post-prefill decode steps only (the prefill-selected

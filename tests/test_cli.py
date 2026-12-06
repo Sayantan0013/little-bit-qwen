@@ -31,10 +31,12 @@ class FakeRuntime:
         self.error = error
         self.calls = []
 
-    def generate(self, prompt, max_new_tokens=64, use_graph=True):
+    def generate(self, prompt, max_new_tokens=64, use_graph=True,
+                 temperature=0.0):
         self.calls.append({"prompt": prompt,
                            "max_new_tokens": max_new_tokens,
-                           "use_graph": use_graph})
+                           "use_graph": use_graph,
+                           "temperature": temperature})
         if self.error is not None:
             raise self.error
         return GenerationResult(text=self.tokenizer.decode(self.token_ids),
@@ -79,7 +81,7 @@ class CliTest(unittest.TestCase):
              "littlebit_repo": Path("/abs/littlebit")})
         self.assertEqual(fake.calls,
                          [{"prompt": "hi", "max_new_tokens": 3,
-                           "use_graph": True}])
+                           "use_graph": True, "temperature": 0.0}])
         self.assertEqual(out, "t10 t11 t12\n")
         self.assertEqual(err, "decode 0.25s (8.0 tok/s)\n")
 
@@ -99,6 +101,14 @@ class CliTest(unittest.TestCase):
             ["--prompt", "hi", "--eager"], fake)
         self.assertEqual(code, 0)
         self.assertIs(fake.calls[0]["use_graph"], False)
+
+    def test_temperature_flag_forwards_value(self):
+        fake = FakeRuntime((1, 2))
+        code, out, err, loaded = self.run_main(
+            ["--prompt", "hi", "--temperature", "0.8"], fake)
+        self.assertEqual(code, 0)
+        self.assertEqual(fake.calls[0]["temperature"], 0.8)
+        self.assertEqual(fake.calls[0]["use_graph"], True)
 
     def test_throughput_uses_decode_steps_over_wall_time(self):
         # 3 tokens = prefill-selected + 2 decode steps: 2 / 1.5s = 1.3 tok/s.
