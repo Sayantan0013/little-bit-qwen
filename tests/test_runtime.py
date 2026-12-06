@@ -183,6 +183,9 @@ class EagerContractTest(unittest.TestCase):
             runtime.generate("ab", max_new_tokens=2, use_graph=False,
                              temperature=-0.5)
         self.assertIn("temperature", str(ctx.exception))
+        with self.assertRaises(ValueError):
+            runtime.generate("ab", max_new_tokens=2, use_graph=False,
+                             temperature=float("nan"))
         self.assertEqual(self.model.calls, [])
 
     def test_temperature_sampling_is_seeded_reproducible(self):
@@ -202,6 +205,9 @@ class EagerContractTest(unittest.TestCase):
         self.assertEqual(warm, again)
         self.assertEqual(greedy, (0, 0, 0))
         self.assertNotEqual(warm, greedy)
+        # first seeded draw is 35, not the greedy tie-break 0: prefill
+        # selection must honor temperature, not just the decode loop
+        self.assertEqual(warm[0], 35)
         self.assertTrue(all(0 <= t < VOCAB for t in warm))
 
     def test_generation_result_is_frozen(self):

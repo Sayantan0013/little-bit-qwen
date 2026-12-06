@@ -44,14 +44,19 @@ chatter and the decode diagnostic go to stderr. Measured on the RTX 4050 with
 a warm Triton cache (real output of the second identical run):
 
 ```console
-$ PYTHONPATH=src ../micella/.venv/bin/python -m qwen1bit --littlebit-repo ~/LittleBit \
+$ PYTHONPATH=src ../micella/.venv/bin/python -m qwen1bit \
     --prompt "Give one short reason why the sky is blue." --new-tokens 24
  The sky is blue because it is the same color as the moon. The moon is blue because it is the same color
-decode 0.72s (31.9 tok/s)
+decode 0.64s (36.0 tok/s)
 ```
 
+(The two console lines above are stdout + the final stderr line of one
+measured run; LittleBit loader INFO chatter is elided. Run from the project
+root, where the default `--littlebit-repo ../LittleBit` resolves; from
+another directory, pass an absolute path.)
+
 The tok/s figure is post-prefill decode steps divided by `decode_seconds`
-(23 decode steps in 0.72 s here); the first token comes from prefill and
+(23 decode steps in 0.64 s here); the first token comes from prefill and
 costs no decode time. When a run needed zero decode steps the diagnostic
 says `throughput unavailable` instead. The first run after a cold Triton
 cache pays kernel compilation inside `decode_seconds`, so warm-cache numbers

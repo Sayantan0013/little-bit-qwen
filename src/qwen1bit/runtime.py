@@ -111,7 +111,7 @@ class QwenRuntime:
             raise ValueError("prompt must be a non-empty string")
         if max_new_tokens <= 0:
             raise ValueError(f"max_new_tokens must be positive, got {max_new_tokens}")
-        if temperature < 0:
+        if not temperature >= 0:  # also rejects NaN
             raise ValueError(f"temperature must be >= 0, got {temperature}")
         prompt_ids = list(self.tokenizer(prompt).input_ids)
         if not prompt_ids:
