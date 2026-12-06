@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qwen1bit"
+version = "0.1.0"
+description = "Qwen3 LittleBit word_pair inference runtime"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.6",
+    "triton>=3.2",
+    "transformers>=4.51",
+]
+
+[project.scripts]
+qwen1bit = "qwen1bit.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

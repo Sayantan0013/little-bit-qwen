@@ -188,3 +188,19 @@ numerical tolerances justified by Micella's BF16 checks, and keep public API
 surface minimal. No new configuration modes or speculative abstraction are
 needed. Any required Transformers compatibility adjustment must preserve the
 existing Micella environment as the reference implementation.
+
+## Verified implementation details (acceptance, 2026-12-06)
+
+- `LittleBitModel.from_pretrained` excludes `lm_head` from quantization
+  (`quant_util.apply_littlebit_patch` passes `exclude_names=["lm_head"]`), so
+  on the real checkpoint `model.lm_head` is a plain `torch.nn.Linear` with a
+  real BF16 `weight`. `pack_model` therefore leaves it unpacked and the
+  Triton LM-head GEMV (which reads `module.weight`) handles it directly; no
+  special-casing is needed.
+- LittleBit's loader prints `INFO:` lines to stdout; the CLI redirects stdout
+  to stderr around loading/generation so stdout carries only the generated
+  text.
+- First decode after a cold Triton cache includes kernel compilation and is
+  compile-dominated (measured `decode 10.51s` vs `0.72-1.92s` warm for 24
+  tokens on the RTX 4050); the README documents warm-cache timing as the
+  representative figure.
