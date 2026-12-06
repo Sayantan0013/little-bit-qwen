@@ -14,7 +14,8 @@ from qwen1bit.runtime import QwenRuntime
 
 CUDA = torch.cuda.is_available()
 MODEL_PATH = os.environ.get("QWEN1BIT_TEST_MODEL")
-LITTLEBIT_REPO = Path("/home/neo/Projects/LittleBit")
+LITTLEBIT_REPO = Path(os.environ.get("QWEN1BIT_TEST_LITTLEBIT_REPO",
+                                     "/home/neo/Projects/LittleBit"))
 
 _BASE_PROMPT_TEXT = ("The little bit qwen runtime decodes word pairs "
                      "quickly through resident packed weights today")
