@@ -50,7 +50,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                                   use_graph=not args.eager)
     sys.stdout.write(result.text + "\n")
     sys.stdout.flush()
-    throughput = len(result.token_ids) // args.new_tokens
-    print(f"decode {result.decode_seconds:.2f}s ({throughput:.1f} tok/s)",
-          file=sys.stderr)
+    # Throughput counts post-prefill decode steps only (the prefill-selected
+    # first token cost no decode time); 0 steps -> rate is meaningless.
+    n_decode = len(result.token_ids) - 1
+    if n_decode > 0 and result.decode_seconds > 0:
+        rate = f" ({n_decode / result.decode_seconds:.1f} tok/s)"
+    else:
+        rate = " (throughput unavailable: no decode steps)"
+    print(f"decode {result.decode_seconds:.2f}s{rate}", file=sys.stderr)
     return 0

@@ -81,7 +81,7 @@ class CliTest(unittest.TestCase):
                          [{"prompt": "hi", "max_new_tokens": 3,
                            "use_graph": True}])
         self.assertEqual(out, "t10 t11 t12\n")
-        self.assertEqual(err, "decode 0.25s (1.0 tok/s)\n")
+        self.assertEqual(err, "decode 0.25s (8.0 tok/s)\n")
 
     def test_model_option_and_default_new_tokens(self):
         fake = FakeRuntime(range(64), decode_seconds=8.0)
@@ -91,7 +91,7 @@ class CliTest(unittest.TestCase):
         kwargs = self.load_kwargs(loaded)
         self.assertEqual(kwargs["model_path"], "some/other")
         self.assertEqual(fake.calls[0]["max_new_tokens"], 64)
-        self.assertEqual(err, "decode 8.00s (1.0 tok/s)\n")
+        self.assertEqual(err, "decode 8.00s (7.9 tok/s)\n")
 
     def test_eager_flag_forwards_use_graph_false(self):
         fake = FakeRuntime((1, 2))
@@ -100,15 +100,22 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIs(fake.calls[0]["use_graph"], False)
 
-    def test_throughput_is_truncating_integer_math(self):
-        # 2 generated of 3 requested: (1 + 3 // 2) // 3 == 0 -> "0.0 tok/s".
-        fake = FakeRuntime((7, 8), decode_seconds=1.5)
+    def test_throughput_uses_decode_steps_over_wall_time(self):
+        # 3 tokens = prefill-selected + 2 decode steps: 2 / 1.5s = 1.3 tok/s.
+        fake = FakeRuntime((7, 8, 9), decode_seconds=1.5)
         code, out, err, loaded = self.run_main(
             ["--prompt", "hi", "--new-tokens", "3"], fake)
         self.assertEqual(code, 0)
-        self.assertEqual((1 + 3 // 2) // 3, 0)
-        self.assertEqual(out, "t7 t8\n")
-        self.assertIn("decode 1.50s (0.0 tok/s)", err)
+        self.assertEqual(out, "t7 t8 t9\n")
+        self.assertIn("decode 1.50s (1.3 tok/s)", err)
+
+    def test_throughput_unavailable_without_decode_steps(self):
+        fake = FakeRuntime((7,), decode_seconds=0.0)
+        code, out, err, loaded = self.run_main(["--prompt", "hi"], fake)
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "t7\n")
+        self.assertIn("decode 0.00s", err)
+        self.assertIn("throughput unavailable", err)
 
     def test_generate_errors_are_not_swallowed(self):
         fake = FakeRuntime((), error=ValueError(

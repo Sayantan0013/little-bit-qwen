@@ -44,12 +44,15 @@ a warm Triton cache (real output of the second identical run):
 $ PYTHONPATH=src ../micella/.venv/bin/python -m qwen1bit --littlebit-repo ~/LittleBit \
     --prompt "Give one short reason why the sky is blue." --new-tokens 24
  The sky is blue because it is the same color as the moon. The moon is blue because it is the same color
-decode 0.72s (1.0 tok/s)
+decode 0.72s (31.9 tok/s)
 ```
 
-The stderr ratio is `len(token_ids) // new_tokens` in integer arithmetic
-(24 generated for 24 requested here). Real wall-clock throughput for that
-run was ~33 tok/s (24 tokens in 0.72 s). The text is what greedy decoding from
+The tok/s figure is post-prefill decode steps divided by `decode_seconds`
+(23 decode steps in 0.72 s here); the first token comes from prefill and
+costs no decode time. When a run needed zero decode steps the diagnostic
+says `throughput unavailable` instead. The first run after a cold Triton
+cache pays kernel compilation inside `decode_seconds`, so warm-cache numbers
+are the representative ones. The text is what greedy decoding from
 a 0.55-bpw base (non-instruct) checkpoint produces; the point is the
 mechanics and determinism, not the factuality.
 
