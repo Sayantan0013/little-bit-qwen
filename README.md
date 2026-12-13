@@ -19,6 +19,8 @@ existing Torch/Triton/Transformers/LittleBit stack is required.
 - Default checkpoint: `LittleBitLLM/littlebit-qwen3-8b-0.55bpw` (Hugging Face
   Hub id or a local directory containing the same files)
 
+On another machine, `requirements.txt` pins exactly this verified stack.
+
 `../LittleBit` is passed explicitly before its import (no hard-coded search,
 no modification of the checkout). Both `../micella` and `../LittleBit` are
 read-only for this project.
