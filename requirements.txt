@@ -1,0 +1,9 @@
+# Verified environment: Python 3.12.11, CUDA 13.0 (RTX 4050, torch cu13 wheels).
+# The LittleBit quantization package is NOT on PyPI: keep a checkout beside
+# this repo (default --littlebit-repo ../LittleBit) or pass an absolute path.
+torch==2.14.1
+triton==3.8.0
+transformers==5.19.0
+# Direct imports of the LittleBit loader (transformers already pulls the rest):
+huggingface-hub==1.33.0
+safetensors==0.9.0rc1
